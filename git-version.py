@@ -1,5 +1,6 @@
 import subprocess
 import filecmp, tempfile, shutil, os
+from datetime import datetime
 
 # Thank you https://docs.platformio.org/en/latest/projectconf/section_env_build.html !
 
@@ -60,6 +61,7 @@ else:
 grbl_version = tag.replace('v','').rpartition('.')[0]
 git_info = '%s%s' % (tag, rev)
 git_url = url
+build_timestamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
 
 provisional = "FluidNC/src/version.cxx"
 final = "FluidNC/src/version.cpp"
@@ -67,6 +69,7 @@ with open(provisional, "w") as fp:
     fp.write('const char* grbl_version = \"' + grbl_version + '\";\n')
     fp.write('const char* git_info     = \"' + git_info + '\";\n')
     fp.write('const char* git_url      = \"' + git_url + '\";\n')
+    fp.write('const char* fluidnc_build_timestamp = \"' + build_timestamp + '\";\n')
 
 if not os.path.exists(final):
     # No version.cpp so rename version.cxx to version.cpp

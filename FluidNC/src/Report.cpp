@@ -364,6 +364,7 @@ void report_build_info(const char* line, Channel& channel) {
     constexpr size_t max_reported_cluster_size = 16;
 
     log_stream(channel, "[VER:" << grbl_version << " FluidNC " << git_info << " (" << MCU << "-" << VARIANT << ") :" << line);
+    log_stream(channel, "[BUILD:" << fluidnc_build_timestamp);
 
     // The option message is included for backwards compatibility but
     // is not particularly useful for FluidNC, which has runtime

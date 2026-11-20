@@ -53,6 +53,7 @@ void setup() {
         make_coordinates();
 
         log_info("FluidNC " << git_info << " " << git_url);
+        log_info("Firmware build time: " << fluidnc_build_timestamp);
 
         if (localfs_mount()) {
             log_info("Local filesystem is " << LocalFS.prefix);

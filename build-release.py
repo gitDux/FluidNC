@@ -92,6 +92,7 @@ dataRelPath = os.path.join(manifestRelPath, 'data')
 os.makedirs(dataRelPath)
 shutil.copy(os.path.join("FluidNC", "data", "index.html.gz"), os.path.join(dataRelPath, "index-webui-2.html.gz"))
 urllib.request.urlretrieve("https://github.com/michmela44/ESP3D-WEBUI/releases/latest/download/index.html.gz", os.path.join("release", "current", "data", "index-webui-3.html.gz"))
+subprocess.check_call([sys.executable, os.path.join("tools", "customize_webui3.py"), os.path.join("release", "current", "data", "index-webui-3.html.gz")])
 urllib.request.urlretrieve("https://github.com/figamore/FigUI/releases/latest/download/index.html.gz", os.path.join("release", "current", "data", "index-figui.html.gz"))
 
 manifest = {

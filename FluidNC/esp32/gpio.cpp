@@ -6,6 +6,7 @@
 #include "Protocol.h"
 #include "Driver/fluidnc_gpio.h"
 #include "Pin.h"
+#include "Machine/InputPin.h"
 
 #include "driver/gpio.h"
 #include "hal/gpio_hal.h"
@@ -166,18 +167,20 @@ void gpio_disarm(int32_t gpio_num) {
 }
 
 void gpio_rearm(int32_t gpio_num) {
-    auto mask = gpio_mask(gpio_num);
-    if (!(gpios_interest & mask)) {
-        gpios_interest |= mask;
-        // If the GPIO is now inactive, send the corresponding event
-        // to update the Pin state.  Don't send a duplicate event if
-        // the GPIO is still active.
-        if (!(get_gpios() & mask)) {
-            auto arg = gpioArgs[gpio_num];
-            if (arg) {
-                protocol_send_event_from_ISR(&pinInactiveEvent, arg);
-            }
-        }
+    auto mask   = gpio_mask(gpio_num);
+    bool active = get_gpios() & mask;
+
+    gpios_interest |= mask;
+    gpios_update(gpios_current, gpio_num, active);
+
+    // Rearm is also a synchronization point.  An input that was activated
+    // outside an approach phase remains armed, so its release can race with
+    // the homing cycle-stop event and has not necessarily been observed by
+    // poll_gpios() yet.  Update the owner synchronously from the physical pin
+    // instead of waiting for a later edge-poll event.
+    auto input = static_cast<InputPin*>(gpioArgs[gpio_num]);
+    if (input) {
+        input->trigger(active);
     }
 }
 
