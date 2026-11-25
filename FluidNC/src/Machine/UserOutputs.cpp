@@ -3,6 +3,7 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "UserOutputs.h"
+#include "Axes.h"
 #include "Config.h"  // log_*
 
 namespace Machine {
@@ -43,11 +44,38 @@ namespace Machine {
     }
 
     bool UserOutputs::setDigital(size_t io_num, bool isOn) {
+        if (io_num >= MaxUserDigitalPin) {
+            return false;
+        }
+
         Pin& pin = _digitalOutput[io_num];
         if (pin.undefined()) {
             return !isOn;  // It is okay to turn off an undefined pin, for safety
         }
+
+        // GPIO16 and GPIO17 are the left/right board electromagnets.
+        // Reject opening the second one until the first is closed.
+        if (io_num == 0 || io_num == 1) {
+            const size_t other = io_num == 0 ? 1 : 0;
+            Pin& otherPin = _digitalOutput[other];
+
+            if (isOn && otherPin.defined() && otherPin.read()) {
+                log_warn("Electromagnet interlock: closing GPIO" << (io_num == 0 ? 17 : 16)
+                         << " before opening GPIO" << (io_num == 0 ? 16 : 17));
+                return false;
+            }
+        }
+
         pin.synchronousWrite(isOn);
+
+        // M64/M65 and reset/power-on paths use this method. Keep A enabled
+        // whenever either electromagnet is open; disable A only after both close.
+        if (io_num == 0 || io_num == 1) {
+            bool leftOpen = _digitalOutput[0].defined() && _digitalOutput[0].read();
+            bool rightOpen = _digitalOutput[1].defined() && _digitalOutput[1].read();
+            Axes::set_disable(A_AXIS, !(leftOpen || rightOpen), true);
+        }
+
         return true;
     }
 

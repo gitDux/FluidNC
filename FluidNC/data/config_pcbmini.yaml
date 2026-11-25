@@ -198,7 +198,8 @@ coolant:
   delay_ms: 0
 
 probe: 
-  pin: 'gpio.2:low'
+  # EXP1 BTN_ENC; GPIO2 is reserved for the BESC signal.
+  pin: 'gpio.13:low:pu'
   toolsetter_pin: NO_PIN
   check_mode_start: true
   hard_stop: false
@@ -261,16 +262,16 @@ user_inputs:
   analog3_pin: NO_PIN
 
 BESC:
-  pwm_hz: 8000
-  output_pin: gpio.15
+  pwm_hz: 50
+  output_pin: gpio.2
   enable_pin: NO_PIN
   direction_pin: NO_PIN
   min_pulse_us: 1000
   max_pulse_us: 2000
-  spinup_ms: 3000
-  spindown_ms: 1000
-  tool_num: 2
-  speed_map:
+  spinup_ms: 15000
+  spindown_ms: 10000
+  tool_num: 0
+  speed_map: 0=0.00% 0=36.00% 4000=45.00% 20000=100.00%
   off_on_alarm: true
   atc:
   m6_macro:

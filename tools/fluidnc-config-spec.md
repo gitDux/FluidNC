@@ -43,7 +43,7 @@ The config file has an implicit root (there is **no** `machine:` wrapper key —
 
 | Kind | Keys |
 |---|---|
-| Singular sections | `stepping`, `i2so`, `spi`, `sdcard`, `kinematics`, `axes`, `control`, `coolant`, `probe`, `macros`, `start`, `parking`, `user_outputs`, `user_inputs`, `oled`, `status_outputs` |
+| Singular sections | `stepping`, `i2so`, `spi`, `sdcard`, `kinematics`, `axes`, `control`, `coolant`, `probe`, `macros`, `start`, `parking`, `user_outputs`, `user_inputs`, `oled`, `status_outputs`, `status_light` |
 | Numbered sections | `uart0`…`uart9`, `uart_channel0`…, `i2c0`… (one digit each) |
 | Spindle types | one or more of `PWM`, `Laser`, `10V`, `BESC`, `HBridge`, `OnOff`, `Relay`, `DAC`, `PlasmaSpindle`, `NoSpindle`, `ModbusVFD`, plus the named-VFD keys (`Huanyang`, `H2A`, `YL620`, `DeltaMS300`, `FolinnBD600`, `H100`, `MollomG70`, `NowForever`, `SiemensV20`, `DanfossVLT2800`) — see `spindle_sections:` / `vfd_named_types:` in `config_items.yaml` |
 | ATC | `atc_manual` (referenced by a spindle's `atc:` field) |

@@ -49,6 +49,7 @@ SECTIONS = [
     ),
     ("uart_channelN", [("UartChannel.h", "UartChannel")], None),
     ("status_outputs", [("Status_outputs.h", "Status_Outputs")], None),
+    ("status_light", [("StatusLight.h", "StatusLight")], None),
     ("ethernet", [("Machine/EthPhy.h", "EthPhy")], None),
     (
         "oled",

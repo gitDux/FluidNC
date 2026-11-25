@@ -36,11 +36,13 @@ namespace Spindles {
         // Calculated
         uint32_t _pulse_span_counts;  // In counts of a 32-bit counter
         uint32_t _min_pulse_counts;   // In counts of a 32-bit counter
+        uint32_t _minimum_run_duty = 0;
 
     protected:
         // Configurable
         uint32_t _min_pulse_us = 900;   // microseconds
         uint32_t _max_pulse_us = 2200;  // microseconds
+        uint32_t _arm_ms       = 5000;  // hold minimum throttle after startup
 
     public:
         BESC(const char* name) : PWM(name) {}
@@ -52,16 +54,17 @@ namespace Spindles {
 
         void init() override;
         void config_message() override;
+        void setState(SpindleState state, SpindleSpeed speed) override;
 
         void set_output(uint32_t duty) override;
 
         // Configuration handlers:
-        void validate() override { PWM::validate(); }
+        void validate() override;
 
         void group(Configuration::HandlerBase& handler) override {
             // @default_for speed_map
-            // @default 0=0% 0=20% 4000=20% 20000=100%
-            // @default_note applied by BESC::init() only when unset -- shelf: flat 20% to 4000, then linear to 20000=100%
+            // @default 0=0% 0=36% 4000=45% 20000=100%
+            // @default_note applied by BESC::init() only when unset -- starts above a typical ESC dead band
             PWM::group(handler);
 
             // A BESC (Brushless ESC, as used for RC-plane/drone motors) is driven like an
@@ -84,6 +87,13 @@ namespace Spindles {
             // Pulse width, in microseconds, corresponding to the ESC's full-power signal.
             // Typically around 2ms (2000us) or more -- check your ESC's documentation.
             handler.item("max_pulse_us", _max_pulse_us, 500, 3000);
+
+            // @config arm_ms
+            // @default 5000
+            // @tuning per-machine
+            // Time to hold the minimum-throttle pulse during startup so an RC ESC can
+            // finish its power-on arming sequence before any M3 command is accepted.
+            handler.item("arm_ms", _arm_ms, 0, 30000);
         }
 
         void afterParse() override {}

@@ -42,6 +42,7 @@ idf_component_register(SRCS BTConfig.cpp
 							SettingsDefinitions.cpp
 							SSD1306_I2C.cpp
 							Status_outputs.cpp
+							StatusLight.cpp
 							Stepper.cpp
 							Stepping.cpp
 							string_util.cpp

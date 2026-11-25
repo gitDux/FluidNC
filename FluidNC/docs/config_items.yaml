@@ -670,6 +670,62 @@ status_outputs:
     description: |
       Active while the safety door input is active.
 
+status_light:
+  output_pin:
+    type: pin
+    default: 'NO_PIN'
+    pin_attributes: pwm
+    description: |
+      GPIO output used for the machine-status light. GPIO13 is a typical choice.
+
+  pwm_hz:
+    type: integer
+    min: 1
+    max: 20000000
+    default: '5000'
+    description: |
+      PWM frequency for the status-light output.
+
+  idle_percent:
+    type: float
+    min: 0.0
+    max: 100.0
+    default: '10'
+    description: |
+      PWM duty while all axes are idle.
+
+  running_percent:
+    type: float
+    min: 0.0
+    max: 100.0
+    default: '100'
+    description: |
+      Legacy setting retained for existing configurations. Running and jogging now use the breathing settings instead.
+
+  breath_min_percent:
+    type: float
+    min: 0.0
+    max: 100.0
+    default: '5'
+    description: |
+      Minimum PWM duty during the homing breathing effect.
+
+  breath_max_percent:
+    type: float
+    min: 0.0
+    max: 100.0
+    default: '60'
+    description: |
+      Maximum PWM duty during the homing breathing effect.
+
+  breath_period_ms:
+    type: integer
+    min: 100
+    max: 60000
+    default: '3000'
+    description: |
+      Time for one complete minimum-to-maximum-to-minimum breathing cycle.
+
 ethernet:
   cs_pin:
     type: pin
