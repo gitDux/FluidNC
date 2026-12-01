@@ -153,6 +153,10 @@ namespace Spindles {
         return false;
     }
 
+    bool Spindle::atc_control(uint8_t action) {
+        return _atc != nullptr && _atc->control(action);
+    }
+
     uint32_t Spindle::maxSpeed() {
         if (_speeds.size() == 0) {
             return 0;

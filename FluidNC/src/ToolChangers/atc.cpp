@@ -13,4 +13,10 @@ namespace ATCs {
     bool tool_change(tool_t value, bool pre_select) {
         return true;
     }
+
+    void stop_all() {
+        for (auto const& tool_changer : ATCFactory::objects()) {
+            tool_changer->stop();
+        }
+    }
 }

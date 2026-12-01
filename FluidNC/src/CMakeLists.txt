@@ -141,6 +141,7 @@ idf_component_register(SRCS BTConfig.cpp
 							Spindles/VFD/YL620Protocol.cpp
 							ToolChangers/atc.cpp
 							ToolChangers/atc_manual.cpp
+							ToolChangers/atc_fixed_rack.cpp
 							WebUI/Authentication.cpp
 							WebUI/Mdns.cpp
 							WebUI/NotificationsService.cpp

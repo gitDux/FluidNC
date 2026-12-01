@@ -104,12 +104,98 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     margin: 0 0.45rem 0 0;
     font-size: 0.7rem;
   }
+  #fluidnc-atc-controls {
+    margin: 0.35rem 0;
+    padding: 0.55rem;
+    border: 1px solid rgba(230, 133, 28, 0.35);
+    border-radius: 0.4rem;
+    background: rgba(230, 133, 28, 0.07);
+  }
+  #fluidnc-atc-controls .fluidnc-atc-header,
+  #fluidnc-atc-controls .fluidnc-atc-current,
+  #fluidnc-atc-controls .fluidnc-atc-set-current,
+  #fluidnc-atc-controls .fluidnc-atc-pushrod-settings {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-header {
+    justify-content: space-between;
+    margin-bottom: 0.45rem;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-current {
+    justify-content: center;
+    margin-bottom: 0.45rem;
+    padding: 0.35rem;
+    border-radius: 0.3rem;
+    background: rgba(255, 255, 255, 0.72);
+  }
+  #fluidnc-atc-tool-number {
+    min-width: 2rem;
+    font-size: 1.2rem;
+    font-weight: 700;
+    text-align: center;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-tool-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
+    margin-bottom: 0.45rem;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-tool-grid .btn,
+  #fluidnc-atc-controls .fluidnc-atc-pushrod-actions .btn {
+    width: 100%;
+    min-height: 1.8rem;
+    padding: 0.15rem 0.3rem;
+    font-size: 0.7rem;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-set-current,
+  #fluidnc-atc-controls .fluidnc-atc-pushrod-settings {
+    margin-bottom: 0.4rem;
+  }
+  #fluidnc-atc-controls select,
+  #fluidnc-atc-controls input {
+    min-width: 0;
+    height: 1.8rem;
+    font-size: 0.72rem;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-set-current select,
+  #fluidnc-atc-controls .fluidnc-atc-pushrod-settings input {
+    flex: 1 1 auto;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-pushrod-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+  #fluidnc-atc-message {
+    min-height: 1rem;
+    margin-top: 0.35rem;
+    font-size: 0.68rem;
+    color: #66758c;
+  }
+  #fluidnc-atc-message[data-error="true"] {
+    color: #e85600;
+  }
+  #fluidnc-atc-controls .fluidnc-atc-warning {
+    margin-bottom: 0.4rem;
+    font-size: 0.66rem;
+    line-height: 1.35;
+    color: #9b5b14;
+  }
   @media (max-width: 560px) {
     #fluidnc-custom-controls {
       padding: 0.4rem;
     }
     #fluidnc-custom-controls .fluidnc-a-target-row {
       align-items: stretch;
+    }
+    #fluidnc-atc-controls .fluidnc-atc-tool-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 </style>
@@ -123,9 +209,15 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
   var TARGET_ID = "fluidnc-a-axis-target";
   var MESSAGE_ID = "fluidnc-a-axis-message";
   var STORAGE_KEY = "fluidncFlipBoardPosition";
+  var ATC_CONTROLS_ID = "fluidnc-atc-controls";
+  var ATC_TOOL_ID = "fluidnc-atc-tool-number";
+  var ATC_MESSAGE_ID = "fluidnc-atc-message";
   var commandPending = false;
+  var atcCommandPending = false;
   var statusRequestPending = false;
+  var atcStatusRequestPending = false;
   var lastKnownA = null;
+  var lastKnownTool = null;
 
   function parsePosition(value) {
     var parsed = parseFloat(String(value == null ? "" : value).replace(",", "."));
@@ -171,12 +263,25 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     return null;
   }
 
+  function parseStatusTool(status) {
+    var gcMatch = /\[GC:[^\]]*\bT(\d+)\b/i.exec(status);
+    if (gcMatch) return Number(gcMatch[1]);
+
+    var statusMatch = /(?:^|[<|])T:(\d+)(?:[|>]|$)/i.exec(status);
+    return statusMatch ? Number(statusMatch[1]) : null;
+  }
+
   function consumeRealtimeStatus(data) {
     if (typeof data === "string") {
       var position = parseStatusA(data);
       if (position !== null) {
         lastKnownA = position;
         updateAStatus();
+      }
+      var tool = parseStatusTool(data);
+      if (tool !== null) {
+        lastKnownTool = tool;
+        updateAtcStatus();
       }
       return;
     }
@@ -239,6 +344,121 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
         }
         return message;
       });
+    });
+  }
+
+  function requestAtcStatus() {
+    if (atcStatusRequestPending || atcCommandPending) return;
+    atcStatusRequestPending = true;
+    sendCommand("$G").then(function (status) {
+      var tool = parseStatusTool(status);
+      if (tool !== null) {
+        lastKnownTool = tool;
+        updateAtcStatus();
+      }
+    }).catch(function () {
+      // A later WebSocket modal report can still update the tool number.
+    }).finally(function () {
+      atcStatusRequestPending = false;
+    });
+  }
+
+  function setAtcMessage(message, isError) {
+    var element = document.getElementById(ATC_MESSAGE_ID);
+    if (!element) return;
+    element.textContent = message || "";
+    element.dataset.error = isError ? "true" : "false";
+  }
+
+  function setAtcPending(pending) {
+    atcCommandPending = pending;
+    var controls = document.querySelectorAll("#" + ATC_CONTROLS_ID + " .fluidnc-atc-command");
+    for (var i = 0; i < controls.length; i++) controls[i].disabled = pending;
+  }
+
+  function updateAtcStatus() {
+    var element = document.getElementById(ATC_TOOL_ID);
+    if (!element) return;
+    element.textContent = lastKnownTool === null ? "--" : "T" + lastKnownTool;
+  }
+
+  function runAtcCommand(command, pendingMessage, successMessage, resultingTool, confirmation) {
+    if (atcCommandPending) return;
+    if (confirmation && !window.confirm(confirmation)) return;
+
+    setAtcPending(true);
+    setAtcMessage(pendingMessage, false);
+    sendCommand(command).then(function (response) {
+      var reportedTool = parseStatusTool(response);
+      if (reportedTool !== null) lastKnownTool = reportedTool;
+      if (resultingTool !== null && resultingTool !== undefined) lastKnownTool = resultingTool;
+      updateAtcStatus();
+      setAtcMessage(successMessage, false);
+    }).catch(function (error) {
+      setAtcMessage("命令失败：" + error.message, true);
+      console.error("ATC command failed:", command, error);
+    }).finally(function () {
+      setAtcPending(false);
+      requestAtcStatus();
+    });
+  }
+
+  function createAtcButton(label, className, handler, disableWhileBusy) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn " + className + (disableWhileBusy === false ? "" : " fluidnc-atc-command");
+    button.textContent = label;
+    button.addEventListener("click", handler);
+    return button;
+  }
+
+  function changeTool(tool) {
+    var description = tool === 0 ? "退回当前刀具并让主轴保持空刀" : "自动换到 T" + tool;
+    runAtcCommand(
+      "T" + tool + " M6",
+      description + "，请勿操作机器…",
+      description + "完成",
+      tool,
+      "确认" + description + "？\n\n执行前必须完成回零，并确认刀架区域没有障碍物。"
+    );
+  }
+
+  function setCurrentTool(tool) {
+    runAtcCommand(
+      "M61 Q" + tool,
+      "正在设置当前刀号…",
+      "当前刀号已设置为 T" + tool + "（未执行机械动作）",
+      tool
+    );
+  }
+
+  function pushrodDuration() {
+    var input = document.getElementById("fluidnc-atc-pushrod-seconds");
+    var seconds = input ? Number(input.value) : NaN;
+    if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 60) {
+      setAtcMessage("推杆动作时间必须大于 0 且不超过 60 秒", true);
+      return null;
+    }
+    try { localStorage.setItem("fluidncAtcPushrodSeconds", String(seconds)); } catch (error) {}
+    return seconds;
+  }
+
+  function runPushrod(action) {
+    var seconds = pushrodDuration();
+    if (seconds === null) return;
+    var releasing = action === 1;
+    runAtcCommand(
+      "M100 P" + action + " Q" + seconds.toFixed(3),
+      releasing ? "推杆正在松刀…" : "推杆正在夹刀…",
+      releasing ? "松刀动作完成，输出已关闭" : "夹刀动作完成，输出已关闭"
+    );
+  }
+
+  function stopPushrod() {
+    sendCommand("M100 P0").then(function () {
+      setAtcMessage("已发送推杆停止命令", false);
+    }).catch(function (error) {
+      setAtcMessage("停止命令失败：" + error.message, true);
     });
   }
 
@@ -383,13 +603,118 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     sideElement.textContent = side;
   }
 
-  function addControls() {
-    if (document.getElementById(CONTROLS_ID)) return;
+  function addAtcControls(panel) {
+    if (document.getElementById(ATC_CONTROLS_ID)) return;
 
+    var controls = document.createElement("section");
+    controls.id = ATC_CONTROLS_ID;
+    controls.setAttribute("aria-label", "自动换刀调试");
+
+    var header = document.createElement("div");
+    header.className = "fluidnc-atc-header";
+    var title = document.createElement("span");
+    title.className = "fluidnc-atc-title";
+    title.textContent = "自动换刀调试";
+    var badge = document.createElement("span");
+    badge.className = "label label-warning";
+    badge.textContent = "ATC";
+    header.appendChild(title);
+    header.appendChild(badge);
+    controls.appendChild(header);
+
+    var current = document.createElement("div");
+    current.className = "fluidnc-atc-current";
+    var currentLabel = document.createElement("span");
+    currentLabel.textContent = "控制器当前刀号";
+    var currentTool = document.createElement("span");
+    currentTool.id = ATC_TOOL_ID;
+    currentTool.textContent = "--";
+    current.appendChild(currentLabel);
+    current.appendChild(currentTool);
+    controls.appendChild(current);
+
+    var warning = document.createElement("div");
+    warning.className = "fluidnc-atc-warning";
+    warning.textContent = "执行 M6 前请先完成 X/Y/Z 回零。换刀会自动移动主轴，确认刀架区域无人且无障碍物。";
+    controls.appendChild(warning);
+
+    var toolGrid = document.createElement("div");
+    toolGrid.className = "fluidnc-atc-tool-grid";
+    toolGrid.appendChild(createAtcButton("退刀 T0", "btn-error", function () { changeTool(0); }));
+    for (var tool = 1; tool <= 5; tool++) {
+      (function (toolNumber) {
+        toolGrid.appendChild(createAtcButton("换刀 T" + toolNumber, "btn-primary", function () {
+          changeTool(toolNumber);
+        }));
+      })(tool);
+    }
+    controls.appendChild(toolGrid);
+
+    var setCurrent = document.createElement("div");
+    setCurrent.className = "fluidnc-atc-set-current";
+    var selector = document.createElement("select");
+    selector.className = "form-select fluidnc-atc-command";
+    selector.setAttribute("aria-label", "设置当前刀号");
+    for (var index = 0; index <= 5; index++) {
+      var option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = index === 0 ? "T0（主轴空刀）" : "T" + index;
+      selector.appendChild(option);
+    }
+    var setButton = createAtcButton("仅设置刀号", "btn-secondary", function () {
+      setCurrentTool(Number(selector.value));
+    });
+    setButton.title = "发送 M61，只修改控制器刀号，不移动机械结构";
+    setCurrent.appendChild(selector);
+    setCurrent.appendChild(setButton);
+    controls.appendChild(setCurrent);
+
+    var pushrodSettings = document.createElement("div");
+    pushrodSettings.className = "fluidnc-atc-pushrod-settings";
+    var durationLabel = document.createElement("label");
+    durationLabel.setAttribute("for", "fluidnc-atc-pushrod-seconds");
+    durationLabel.textContent = "推杆时间（秒）";
+    var duration = document.createElement("input");
+    duration.id = "fluidnc-atc-pushrod-seconds";
+    duration.type = "number";
+    duration.className = "form-input fluidnc-atc-command";
+    duration.min = "0.001";
+    duration.max = "60";
+    duration.step = "0.1";
+    try { duration.value = localStorage.getItem("fluidncAtcPushrodSeconds") || "1.0"; }
+    catch (error) { duration.value = "1.0"; }
+    pushrodSettings.appendChild(durationLabel);
+    pushrodSettings.appendChild(duration);
+    controls.appendChild(pushrodSettings);
+
+    var pushrodActions = document.createElement("div");
+    pushrodActions.className = "fluidnc-atc-pushrod-actions";
+    pushrodActions.appendChild(createAtcButton("松刀", "btn-warning", function () { runPushrod(1); }));
+    pushrodActions.appendChild(createAtcButton("停止推杆", "btn-error", stopPushrod, false));
+    pushrodActions.appendChild(createAtcButton("夹刀", "btn-success", function () { runPushrod(2); }));
+    controls.appendChild(pushrodActions);
+
+    var message = document.createElement("div");
+    message.id = ATC_MESSAGE_ID;
+    message.setAttribute("aria-live", "polite");
+    message.textContent = "可单独测试推杆，或执行完整的 Tn M6 换刀流程";
+    controls.appendChild(message);
+
+    panel.appendChild(controls);
+    updateAtcStatus();
+    requestAtcStatus();
+  }
+
+  function addControls() {
     var panel = document.querySelector("#jogPanel .panel-body") ||
                 document.querySelector("#jogPanel .card-body") ||
                 document.querySelector("#jogPanel");
     if (!panel) return;
+
+    if (document.getElementById(CONTROLS_ID)) {
+      addAtcControls(panel);
+      return;
+    }
 
     var controls = document.createElement("div");
     controls.id = CONTROLS_ID;
@@ -456,6 +781,7 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     addOutputSwitch(ioRow, 17, 1, "右电磁铁", 0);
     controls.appendChild(ioRow);
     panel.appendChild(controls);
+    addAtcControls(panel);
     updateAStatus();
   }
 

@@ -73,6 +73,7 @@ namespace Spindles {
         // true if a macro/job was actually started -- the caller must know
         // this to decide whether to return Error::Deferred.
         virtual bool tool_change(uint32_t tool_number, bool pre_select, bool set_tool, Channel* channel = nullptr);
+        bool         atc_control(uint8_t action);
 
         virtual void setSpeedfromISR(uint32_t dev_speed) = 0;
 

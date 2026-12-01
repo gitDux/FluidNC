@@ -16,6 +16,7 @@
 #include "Machine/UserInputs.h"   // read digital/analog inputs
 #include "Platform.h"             // WEAK_LINK
 #include "Job.h"                  // Job::active() and Job::channel()
+#include "Driver/NVS.h"
 
 #include "Machine/MachineConfig.h"
 #include "string_util.h"
@@ -70,6 +71,17 @@ gc_modal_t modal_defaults = {
 // holds it until it is overwritten, invalidated, or the parser is reset.
 static std::optional<ModalSnapshot> base_saved_modal;
 
+static constexpr const char* CurrentToolNvsKey = "CurrentTool";
+
+static Error set_current_tool(int32_t tool) {
+    gc_state.current_tool = tool;
+    if (nvs.set_i32(CurrentToolNvsKey, tool)) {
+        log_error("Failed to save current tool to NVS");
+        return Error::NvsSetFailed;
+    }
+    return Error::Ok;
+}
+
 void gc_init() {
     // Reset parser state:
 
@@ -79,6 +91,13 @@ void gc_init() {
     gc_state.modal          = modal_defaults;
     gc_state.modal.override = config->_start->_deactivateParking ? Override::Disabled : Override::ParkingMotion;
     gc_state.current_tool   = -1;
+
+    int32_t saved_tool = -1;
+    if (!nvs.get_i32(CurrentToolNvsKey, &saved_tool) && saved_tool >= 0 && saved_tool <= int32_t(MaxToolNumber)) {
+        gc_state.current_tool  = saved_tool;
+        gc_state.selected_tool = saved_tool;
+        log_info("Restored current tool:T" << saved_tool);
+    }
     coords[gc_state.modal.coord_select]->get(gc_state.coord_system);
     base_saved_modal.reset();
     flowcontrol_init();
@@ -460,7 +479,9 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
     bool laserIsMotion        = false;
     bool nonmodalG38          = false;  // Used for G38.6-9
     bool isWaitOnInputDigital = false;
-    ModalStateOp modal_state_op = ModalStateOp::None;
+    ModalStateOp      modal_state_op    = ModalStateOp::None;
+    bool              has_atc_control   = false;
+    uint8_t           atc_control_action = 0;
     std::vector<float> clustered_spindle_speeds;
 
     auto    n_axis = Axes::_numberAxis;
@@ -927,6 +948,12 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
                         modal_state_op = ModalStateOp(int_value);
                         mg_word_bit    = ModalGroup::MM11;
                         break;
+                    case 100:
+                        // ATC actuator control: P0 stop, P1 release, P2 clamp.
+                        // P1/P2 also require Q seconds and stop automatically.
+                        has_atc_control = true;
+                        mg_word_bit     = ModalGroup::MM10;
+                        break;
                     default:
                         return Error::GcodeUnsupportedCommand;  // [Unsupported M command]
                 }
@@ -1334,6 +1361,26 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
             return Error::GcodeValueWordMissing;
         }
         clear_bitnum(value_words, GCodeWord::Q);
+    }
+    if (has_atc_control) {
+        if (bitnum_is_false(value_words, GCodeWord::P)) {
+            return Error::GcodeValueWordMissing;
+        }
+        if (gc_block.values.p != floorf(gc_block.values.p) || gc_block.values.p > 2.0f) {
+            return Error::GcodeValueWordInvalid;
+        }
+        atc_control_action = uint8_t(gc_block.values.p);
+        clear_bitnum(value_words, GCodeWord::P);
+
+        if (atc_control_action != 0) {
+            if (bitnum_is_false(value_words, GCodeWord::Q)) {
+                return Error::GcodeValueWordMissing;
+            }
+            if (gc_block.values.q <= 0.0f || gc_block.values.q > 60.0f) {
+                return Error::GcodeValueWordInvalid;
+            }
+            clear_bitnum(value_words, GCodeWord::Q);
+        }
     }
 
     // [11. Set active plane ]: N/A
@@ -1901,7 +1948,10 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
                 deferred_ack = true;
             }
             if (spindle->_atc_name == "" && spindle->_m6_macro.get().empty()) {  // if neither of these exist we need to set the value here
-                gc_state.current_tool = gc_state.selected_tool;
+                Error save_status = set_current_tool(gc_state.selected_tool);
+                if (save_status != Error::Ok) {
+                    return deferred_err(save_status);
+                }
             }
             report_ovr_counter = 0;  // Set to report change immediately
             gc_ovr_changed();
@@ -1925,9 +1975,26 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
         if (spindle->tool_change(gc_state.selected_tool, false, true, &channel)) {
             deferred_ack = true;
         }
-        gc_state.current_tool = gc_block.values.q;
+        Error save_status = set_current_tool(int32_t(gc_state.selected_tool));
+        if (save_status != Error::Ok) {
+            return deferred_err(save_status);
+        }
         report_ovr_counter    = 0;  // Set to report change immediately
         gc_ovr_changed();
+    }
+    if (has_atc_control && !state_is(State::CheckMode)) {
+        protocol_buffer_synchronize();
+        if (!spindle->atc_control(atc_control_action)) {
+            return deferred_err(Error::GcodeUnsupportedCommand);
+        }
+
+        if (atc_control_action != 0) {
+            mc_dwell(int32_t(gc_block.values.q * 1000.0f));
+            spindle->atc_control(0);
+            if (sys.abort()) {
+                return deferred_err(Error::Reset);
+            }
+        }
     }
     // [7. Spindle control ]:
     if (gc_state.modal.spindle != gc_block.modal.spindle) {

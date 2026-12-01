@@ -25,6 +25,7 @@
 #include "Driver/watchdog.h"
 #include "Driver/heap.h"
 #include "Driver/Console.h"  // Console
+#include "ToolChangers/atc.h"
 #include <cstdio>            // snprintf  // platform_max_free_block()
 
 #include <cstring>  // strncpy
@@ -1197,6 +1198,7 @@ static void protocol_do_late_reset() {
 
     // turn off all User I/O immediately
     config->_userOutputs->all_off();
+    ATCs::stop_all();
 
     sys.set_abort(true);
 

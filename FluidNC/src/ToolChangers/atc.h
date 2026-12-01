@@ -40,6 +40,11 @@ namespace ATCs {
         // decide whether to return Error::Deferred.
         virtual bool tool_change(tool_t value, bool pre_select, bool set_tool, Channel* channel) = 0;
 
+        // Runtime actuator control used by an ATC-generated macro.  Action 0
+        // stops the actuator, 1 releases the tool and 2 clamps the tool.
+        virtual bool control(uint8_t action) { return false; }
+        virtual void stop() {}
+
         ATC* _atc;
 
         // Configuration handlers:
@@ -49,4 +54,6 @@ namespace ATCs {
     };
 
     using ATCFactory = Configuration::GenericFactory<ATC>;
+
+    void stop_all();
 }
