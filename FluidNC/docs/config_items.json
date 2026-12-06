@@ -726,6 +726,11 @@
    "max": 60000,
    "default": "3000",
    "description": "Time for one complete minimum-to-maximum-to-minimum breathing cycle.\n"
+  },
+  "breath_while_moving": {
+   "type": "boolean",
+   "default": "true",
+   "description": "When false, only homing uses breathing; regular Cycle/Jog motion stays at idle brightness. Useful for isolating motion jitter caused by PWM light updates.\n"
   }
  },
  "ethernet": {
@@ -2454,8 +2459,8 @@
   },
   "speed_map": {
    "type": "std::vector<Configuration::speedEntry>",
-   "default": "0=0% 0=20% 4000=20% 20000=100%",
-   "default_note": "applied by BESC::init() only when unset -- shelf: flat 20% to 4000, then linear to 20000=100%",
+   "default": "0=0% 0=36% 4000=45% 20000=100%",
+   "default_note": "applied by BESC::init() only when unset -- starts above a typical ESC dead band",
    "tuning": "typical",
    "description": "Maps GCode S values to actual spindle speeds/PWM duty -- lets the S-to-speed relationship be linearized or clamped to a minimum speed. See the wiki documentation for the full syntax.  The default value is empty, which automatically creates a typical speed map for the individual spindle type.\n"
   },
@@ -2548,6 +2553,30 @@
    "default": "2200",
    "tuning": "per-machine",
    "description": "Pulse width, in microseconds, corresponding to the ESC's full-power signal. Typically around 2ms (2000us) or more -- check your ESC's documentation.\n"
+  },
+  "arm_ms": {
+   "type": "integer",
+   "min": 0,
+   "max": 30000,
+   "default": "5000",
+   "tuning": "per-machine",
+   "description": "Time to hold the minimum-throttle pulse during startup so an RC ESC can finish its power-on arming sequence before any M3 command is accepted.\n"
+  },
+  "idle_keepalive_ms": {
+   "type": "integer",
+   "min": 0,
+   "max": 60000,
+   "default": "0",
+   "tuning": "per-machine",
+   "description": "Interval between brief idle keepalive pulses. 0 disables the feature. Use this for ESCs that sound a beacon after a long zero-throttle period.\n"
+  },
+  "idle_keepalive_pulse_us": {
+   "type": "integer",
+   "min": 500,
+   "max": 3000,
+   "default": "1050",
+   "tuning": "per-machine",
+   "description": "Pulse width used by the idle keepalive. It must remain below the ESC's motor-start threshold so the keepalive cannot rotate the spindle.\n"
   }
  },
  "HBridge": {

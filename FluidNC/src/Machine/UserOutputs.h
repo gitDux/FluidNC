@@ -20,6 +20,7 @@ namespace Machine {
 
         void init();
         void all_off();
+        void prepareForAMotion();
 
         void group(Configuration::HandlerBase& handler) override;
         bool setDigital(size_t io_num, bool isOn);

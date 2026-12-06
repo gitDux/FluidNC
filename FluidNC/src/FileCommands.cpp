@@ -7,6 +7,7 @@
 #include "Configuration/JsonGenerator.h"
 #include "InputFile.h"    // InputFile
 #include "Job.h"          // Job::
+#include "SurfaceMap.h"
 #include "xmodem.h"       // xmodemReceive(), xmodemTransmit()
 #include "Protocol.h"     // pollingPaused
 #include "string_util.h"  // split_prefix()
@@ -735,6 +736,7 @@ static Error restart(const char* parameter, AuthenticationLevel auth_level, Chan
 }
 
 void make_file_commands() {
+    make_surface_commands();
     new WebCommand(NULL, WEBCMD, WU, "ESP720", "LocalFS/Size", localFSSize);
     new WebCommand("FORMAT", WEBCMD, WA, "ESP710", "LocalFS/Format", formatLocalFS);
     new WebCommand("path", WEBCMD, WU, NULL, "LocalFS/Show", showLocalFile);

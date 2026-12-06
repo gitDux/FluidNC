@@ -21,10 +21,9 @@ spi:
   mosi_pin: gpio.23
   sck_pin: gpio.18
 
-# sdcard: 
-#   cs_pin: gpio.5
-#   card_detect_pin: 'gpio.34:low'
-#   frequency_hz: 8000000
+sdcard: 
+  cs_pin: gpio.5
+  card_detect_pin: 'gpio.34:low'
 
 kinematics: 
   Cartesian: 
@@ -37,7 +36,7 @@ axes:
     steps_per_mm: 800.000000
     max_rate_mm_per_min: 400.000000
     acceleration_mm_per_sec2: 24.000000
-    max_travel_mm: 190.000000
+    max_travel_mm: 200.000000
     soft_limits: true
     idle_disable: true
     homing: 
@@ -56,7 +55,7 @@ axes:
       limit_pos_pin: NO_PIN
       limit_all_pin: NO_PIN
       hard_limits: true
-      pulloff_mm: 1.000000
+      pulloff_mm: 0.2
       stepstick: 
         step_pin: I2SO.1
         direction_pin: 'I2SO.2:low'
@@ -70,13 +69,13 @@ axes:
     steps_per_mm: 800.000000
     max_rate_mm_per_min: 400.000000
     acceleration_mm_per_sec2: 24.000000
-    max_travel_mm: 200.000000
+    max_travel_mm: 195.000000
     soft_limits: true
     idle_disable: true
     homing: 
       cycle: 3
       allow_single_axis: true
-      positive_direction: false
+      positive_direction: true
       mpos_mm: 0.000000
       feed_mm_per_min: 340.000000
       seek_mm_per_min: 340.000000
@@ -92,7 +91,7 @@ axes:
       pulloff_mm: 1.000000
       stepstick: 
         step_pin: I2SO.4
-        direction_pin: 'I2SO.5:low'
+        direction_pin: I2SO.5
         disable_pin: I2SO.3
         ms1_pin: NO_PIN
         ms2_pin: NO_PIN
@@ -107,7 +106,7 @@ axes:
       pulloff_mm: 1.000000
       stepstick: 
         step_pin: I2SO.10
-        direction_pin: 'I2SO.11:low'
+        direction_pin: I2SO.11
         disable_pin: I2SO.9
         ms1_pin: NO_PIN
         ms2_pin: NO_PIN
@@ -126,8 +125,8 @@ axes:
       allow_single_axis: true
       positive_direction: true
       mpos_mm: 0.000000
-      feed_mm_per_min: 300.000000
-      seek_mm_per_min: 300.000000
+      feed_mm_per_min: 100.000000
+      seek_mm_per_min: 100.000000
       settle_ms: 500
       seek_scaler: 1.100000
       feed_scaler: 1.100000
@@ -154,18 +153,8 @@ axes:
     max_travel_mm: 360.000000
     soft_limits: false
     idle_disable: false
-    homing: 
-      cycle: 4
-      allow_single_axis: true
-      positive_direction: false
-      mpos_mm: 3.000000
-      feed_mm_per_min: 20.000000
-      seek_mm_per_min: 20.000000
-      settle_ms: 500
-      seek_scaler: 1.100000
-      feed_scaler: 1.100000
     motor0: 
-      limit_neg_pin: 'gpio.35:low'
+      limit_neg_pin: NO_PIN
       limit_pos_pin: NO_PIN
       limit_all_pin: NO_PIN
       hard_limits: false
@@ -198,22 +187,24 @@ coolant:
   delay_ms: 0
 
 probe: 
-  # EXP1 BTN_ENC; GPIO2 is reserved for the BESC signal.
-  pin: 'gpio.13:low:pu'
+  # GPIO35 is shared by the copper board and toolsetter contacts. The spindle
+  # and machine frame are grounded, so contact pulls this externally-biased
+  # input low.
+  pin: 'gpio.35:low'
   toolsetter_pin: NO_PIN
   check_mode_start: true
   hard_stop: false
   probe_hard_limit: false
 
 macros: 
-  startup_line0: $X
-  startup_line1: $H
-  Macro0: 
+  startup_line0:
+  startup_line1:
+  Macro0:
   Macro1: 
   Macro2: 
   Macro3: 
-  after_homing: G53 G0 A0
-  after_reset: 
+  after_homing:
+  after_reset:
   after_unlock: 
 
 start: 
@@ -261,6 +252,31 @@ user_inputs:
   analog2_pin: NO_PIN
   analog3_pin: NO_PIN
 
+atc_fixed_rack:
+  safe_z_mpos_mm: 0
+  z_feed_mm_per_min: 300
+  rack_feed_mm_per_min: 300
+
+  pushrod_release_pin: gpio.21:low
+  pushrod_clamp_pin: gpio.4:low
+  release_seconds: 3
+  clamp_seconds: 3
+
+  tool1_fixed_mpos_mm: 0.6 -85.58 -51
+  tool1_insert_mpos_mm: 15.2 -85.58 -51
+
+  tool2_fixed_mpos_mm: 0.6 -125.58 -51
+  tool2_insert_mpos_mm: 15.2 -125.58 -51
+
+  tool3_fixed_mpos_mm: 195.6 -85.58 -51
+  tool3_insert_mpos_mm: 180.2 -85.58 -51
+
+  tool4_fixed_mpos_mm: 195.6 -125.58 -51
+  tool4_insert_mpos_mm: 180.2 -125.58 -51
+
+  tool5_fixed_mpos_mm: 3.1 -21.08 -51
+  tool5_insert_mpos_mm: 13 -21.08 -51
+
 BESC:
   pwm_hz: 50
   output_pin: gpio.2
@@ -268,12 +284,14 @@ BESC:
   direction_pin: NO_PIN
   min_pulse_us: 1000
   max_pulse_us: 2000
-  spinup_ms: 15000
-  spindown_ms: 10000
+  spinup_ms: 12000
+  spindown_ms: 12000
+  idle_keepalive_ms: 1000
+  idle_keepalive_pulse_us: 1050
   tool_num: 0
-  speed_map: 0=0.00% 0=36.00% 4000=45.00% 20000=100.00%
+  speed_map: 0=0.00% 0=35.00% 4000=40.00% 20000=100.00%
   off_on_alarm: true
-  atc:
+  atc: atc_fixed_rack
   m6_macro:
   s0_with_disable: true
   disable_with_s0: false
@@ -312,3 +330,12 @@ report_inches: false
 enable_parking_override_control: false
 use_line_numbers: false
 planner_blocks: 16
+status_light:
+  output_pin: gpio.13
+  pwm_hz:  5000
+  idle_percent: 40.0
+  running_percent: 80.0
+  breath_min_percent: 0.0
+  breath_max_percent: 100.0
+  breath_period_ms: 3000
+  breath_while_moving: false

@@ -25,6 +25,8 @@
 #include "PWMSpindle.h"
 
 #include <cstdint>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 namespace Spindles {
     class BESC : public PWM {
@@ -37,12 +39,20 @@ namespace Spindles {
         uint32_t _pulse_span_counts;  // In counts of a 32-bit counter
         uint32_t _min_pulse_counts;   // In counts of a 32-bit counter
         uint32_t _minimum_run_duty = 0;
+        uint32_t _idle_keepalive_duty = 0;
+
+        volatile bool _idle_keepalive_allowed = false;
+        TaskHandle_t  _idle_keepalive_task    = nullptr;
+
+        static void idleKeepaliveTask(void* parameter);
 
     protected:
         // Configurable
         uint32_t _min_pulse_us = 900;   // microseconds
         uint32_t _max_pulse_us = 2200;  // microseconds
         uint32_t _arm_ms       = 5000;  // hold minimum throttle after startup
+        uint32_t _idle_keepalive_ms       = 0;
+        uint32_t _idle_keepalive_pulse_us = 1050;
 
     public:
         BESC(const char* name) : PWM(name) {}
@@ -94,6 +104,20 @@ namespace Spindles {
             // Time to hold the minimum-throttle pulse during startup so an RC ESC can
             // finish its power-on arming sequence before any M3 command is accepted.
             handler.item("arm_ms", _arm_ms, 0, 30000);
+
+            // @config idle_keepalive_ms
+            // @default 0
+            // @tuning per-machine
+            // Interval between brief idle keepalive pulses. 0 disables the feature.
+            // Use this for ESCs that sound a beacon after a long zero-throttle period.
+            handler.item("idle_keepalive_ms", _idle_keepalive_ms, 0, 60000);
+
+            // @config idle_keepalive_pulse_us
+            // @default 1050
+            // @tuning per-machine
+            // Pulse width used by the idle keepalive. It must remain below the ESC's
+            // motor-start threshold so the keepalive cannot rotate the spindle.
+            handler.item("idle_keepalive_pulse_us", _idle_keepalive_pulse_us, 500, 3000);
         }
 
         void afterParse() override {}

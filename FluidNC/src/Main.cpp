@@ -133,7 +133,9 @@ void setup() {
         config->_userInputs->init();
 
         Axes::init();
-        Axes::set_disable(A_AXIS, true, true);
+        if (Axes::_numberAxis > A_AXIS) {
+            Axes::set_disable(A_AXIS, true, true);
+        }
 
         config->_control->init();
 

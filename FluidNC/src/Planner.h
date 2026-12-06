@@ -69,6 +69,7 @@ struct plan_line_data_t {
     int32_t      line_number;       // Desired line number to report when executing.
     bool         has_line_number;   // true if an explicit N-word set line_number (N0 is valid and distinct from "no N-word")
     bool         is_jog;            // true if this was generated due to a jog command
+    bool         surface_compensate; // true only for G1/G2/G3 in a Surface/Run job
     bool         limits_checked;    // true if soft limits already checked
 
     // When a move is split into several planner blocks (e.g. clustered spindle-speed

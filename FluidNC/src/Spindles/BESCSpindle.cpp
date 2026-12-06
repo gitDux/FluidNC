@@ -29,6 +29,12 @@ namespace Spindles {
         PWM::validate();
         Assert(_min_pulse_us < _max_pulse_us, "BESC min_pulse_us must be less than max_pulse_us");
         Assert(_max_pulse_us <= 1000000 / _pwm_freq, "BESC max_pulse_us must fit inside one PWM period");
+        if (_idle_keepalive_ms) {
+            Assert(_idle_keepalive_pulse_us > _min_pulse_us,
+                   "BESC idle_keepalive_pulse_us must be greater than min_pulse_us");
+            Assert(_idle_keepalive_pulse_us < _max_pulse_us,
+                   "BESC idle_keepalive_pulse_us must be less than max_pulse_us");
+        }
     }
 
     void BESC::init() {
@@ -53,6 +59,10 @@ namespace Spindles {
         // Calculate the pulse length offset and scaler in counts of the PWM controller
         _min_pulse_counts  = (_min_pulse_us * _output_pin.maxDuty()) / pulse_period_us;
         _pulse_span_counts = ((_max_pulse_us - _min_pulse_us) * _output_pin.maxDuty()) / pulse_period_us;
+        if (_idle_keepalive_ms) {
+            _idle_keepalive_duty = ((_idle_keepalive_pulse_us - _min_pulse_us) * _output_pin.maxDuty()) /
+                                   (_max_pulse_us - _min_pulse_us);
+        }
 
         if (_speeds.size() == 0) {
             _speeds.push_back({ 0, 0.0f });
@@ -85,9 +95,47 @@ namespace Spindles {
             delay_ms(_arm_ms);
             log_info(name() << " ESC armed and ready");
         }
+
+        if (_idle_keepalive_ms) {
+            BaseType_t result = xTaskCreate(idleKeepaliveTask, "besc_keepalive", 2048, this, 0, &_idle_keepalive_task);
+            if (result != pdPASS) {
+                log_error(name() << " ESC idle keepalive task could not be started");
+                _idle_keepalive_task = nullptr;
+            } else {
+                log_info(name() << " ESC idle keepalive every " << _idle_keepalive_ms << " ms at "
+                                << _idle_keepalive_pulse_us << " us");
+            }
+        }
+    }
+
+    void BESC::idleKeepaliveTask(void* parameter) {
+        auto* self = static_cast<BESC*>(parameter);
+
+        for (;;) {
+            vTaskDelay(pdMS_TO_TICKS(self->_idle_keepalive_ms));
+
+            // PwmPin::setDuty can wait for a 50 Hz PWM frame. Do not let an
+            // idle ESC pulse interrupt step-segment preparation during motion.
+            if (!self->_idle_keepalive_allowed || sys.abort() || inMotionState()) {
+                continue;
+            }
+
+            self->set_output(self->_idle_keepalive_duty);
+
+            const uint32_t frame_ms = self->_pwm_freq < 1000 ? 1000 / self->_pwm_freq : 1;
+            vTaskDelay(pdMS_TO_TICKS(frame_ms));
+
+            // setState() clears this flag before changing speed. Never let the
+            // task overwrite a spindle command that arrived during the pulse.
+            if (self->_idle_keepalive_allowed && !sys.abort()) {
+                self->set_output(0);
+            }
+        }
     }
 
     void BESC::setState(SpindleState state, SpindleSpeed speed) {
+        _idle_keepalive_allowed = false;
+
         // An abort must never wait for a programmed deceleration ramp.
         if (sys.abort()) {
             if (state == SpindleState::Disable) {
@@ -104,7 +152,9 @@ namespace Spindles {
             return;
         }
 
-        uint32_t target_duty = mapSpeed(state, speed);
+        // M5 uses the ESC's minimum-throttle pulse directly. The speed map
+        // only selects running endpoints; it must not shape the stop ramp.
+        uint32_t target_duty = state == SpindleState::Disable ? 0 : mapSpeed(state, speed);
         uint32_t start_duty  = _current_pwm_duty == ~uint32_t(0) ? 0 : _current_pwm_duty;
 
         if (state != SpindleState::Disable) {
@@ -119,52 +169,51 @@ namespace Spindles {
             set_output(start_duty);
         }
 
-        bool stopping = state == SpindleState::Disable && target_duty == 0 && start_duty > 0;
-        uint32_t ramp_target = stopping && start_duty > _minimum_run_duty ? _minimum_run_duty : target_duty;
-        uint32_t delta_duty  = ramp_target > start_duty ? ramp_target - start_duty : start_duty - ramp_target;
-        uint32_t configured_ramp_ms;
-        uint32_t maximum_speed = maxSpeed();
-        uint32_t start_speed = _current_state == SpindleState::Disable ? 0 : _current_speed;
-        uint32_t target_speed = state == SpindleState::Disable ? 0 : speed;
-        if (maximum_speed) {
-            if (start_speed > maximum_speed) start_speed = maximum_speed;
-            if (target_speed > maximum_speed) target_speed = maximum_speed;
-        }
-        uint32_t delta_speed = target_speed > start_speed ? target_speed - start_speed : start_speed - target_speed;
-        configured_ramp_ms = target_speed > start_speed ? _spinup_ms : _spindown_ms;
-
-        // spinup_ms/spindown_ms describe a full 0..maxSpeed change.  The actual
-        // ramp duration follows t = deltaV / acceleration, so it scales directly
-        // with the requested G-code speed difference rather than PWM duty.
+        // The ESC responds to pulse width, so scale the ramp by the actual
+        // output change. This also keeps speed-map breakpoints from changing
+        // the slope and makes spinup_ms/spindown_ms the full-range duration.
+        uint32_t delta_duty = target_duty > start_duty ? target_duty - start_duty : start_duty - target_duty;
         uint32_t ramp_ms = 0;
-        if (configured_ramp_ms && delta_speed && delta_duty && maximum_speed) {
-            ramp_ms = uint32_t((uint64_t(configured_ramp_ms) * delta_speed) / maximum_speed);
-        } else {
-            ramp_ms = 0;
+        if (delta_duty && _output_pin.maxDuty()) {
+            uint32_t configured_ms = target_duty > start_duty ? _spinup_ms : _spindown_ms;
+            ramp_ms = uint32_t((uint64_t(configured_ms) * delta_duty) / _output_pin.maxDuty());
         }
 
-        constexpr uint32_t ramp_step_ms = 20;
-        uint32_t steps = ramp_ms / ramp_step_ms;
-        if (ramp_ms && !steps) steps = 1;
-
-        int64_t delta = int64_t(ramp_target) - int64_t(start_duty);
-        for (uint32_t step = 1; step <= steps; ++step) {
-            uint32_t duty = uint32_t(int64_t(start_duty) + delta * step / steps);
-            set_output(duty);
-            if (!dwell_ms(ramp_step_ms, DwellMode::SysSuspend)) {
-                set_output(0);
-                set_enable(false);
-                _current_state = SpindleState::Disable;
-                _current_speed = 0;
-                return;
+        auto ramp_output = [this](uint32_t from, uint32_t to, uint32_t duration_ms) {
+            constexpr uint32_t ramp_step_ms = 20;
+            if (!duration_ms) {
+                set_output(to);
+                return true;
             }
+            int64_t delta = int64_t(to) - int64_t(from);
+            const uint32_t start_ms = get_ms();
+            uint32_t elapsed_ms = 0;
+            while (elapsed_ms < duration_ms) {
+                uint32_t step_ms = duration_ms - elapsed_ms < ramp_step_ms ? duration_ms - elapsed_ms : ramp_step_ms;
+                if (!dwell_ms(step_ms, DwellMode::SysSuspend)) return false;
+                // set_output() can itself wait for a PWM frame. Use wall time
+                // so that delay does not stretch the configured ramp duration.
+                elapsed_ms = get_ms() - start_ms;
+                if (elapsed_ms > duration_ms) elapsed_ms = duration_ms;
+                set_output(uint32_t(int64_t(from) + delta * elapsed_ms / duration_ms));
+            }
+            return true;
+        };
+
+        bool completed = ramp_output(start_duty, target_duty, ramp_ms);
+        if (!completed) {
+            set_output(0);
+            set_enable(false);
+            _current_state = SpindleState::Disable;
+            _current_speed = 0;
+            return;
         }
 
-        set_output(ramp_target);
-        if (stopping) set_output(0);
+        set_output(target_duty);
         if (state == SpindleState::Disable) set_enable(false);
         _current_state = state;
         _current_speed = speed;
+        _idle_keepalive_allowed = state == SpindleState::Disable;
     }
 
     void IRAM_ATTR BESC::set_output(uint32_t duty) {
@@ -194,7 +243,7 @@ namespace Spindles {
     void BESC::config_message() {
         log_info(name() << " Spindle Out:" << _output_pin.name() << " Min:" << _min_pulse_us << "us Max:" << _max_pulse_us
                         << "us Freq:" << _pwm_freq << "Hz Arm:" << _arm_ms << "ms Full Period count:" << _output_pin.maxDuty()
-                        << atc_info());
+                        << " Idle keepalive:" << _idle_keepalive_ms << "ms/" << _idle_keepalive_pulse_us << "us" << atc_info());
     }
 
     // Configuration registration

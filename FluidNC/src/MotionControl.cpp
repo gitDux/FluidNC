@@ -5,6 +5,7 @@
 
 #include "MotionControl.h"
 #include "ArcSegments.h"
+#include "SurfaceMap.h"
 
 #include "Machine/MachineConfig.h"
 #include "Machine/Homing.h"  // run_cycles
@@ -116,10 +117,60 @@ static bool mc_linear_no_check(float* target, plan_line_data_t* pl_data, float* 
     return config->_kinematics->cartesian_to_motors(target, pl_data, position);
 }
 bool mc_linear(float* target, plan_line_data_t* pl_data, float* position) {
+    if (!state_is(State::CheckMode) && Axes::_numberAxis > A_AXIS && target[A_AXIS] != position[A_AXIS] && config->_userOutputs) {
+        config->_userOutputs->prepareForAMotion();
+    }
+
     if (!pl_data->is_jog && !pl_data->limits_checked) {  // soft limits for jogs have already been dealt with
         if (config->_kinematics->invalid_line(target, pl_data)) {
             return false;
         }
+    }
+    if (pl_data->surface_compensate && surface_map_active()) {
+        float start_offset;
+        if (!surface_map_offset(position[X_AXIS], position[Y_AXIS], start_offset)) {
+            log_error("Surface map does not cover cutting start");
+            send_alarm(ExecAlarm::GCodeError);
+            return false;
+        }
+        float dx = target[X_AXIS] - position[X_AXIS];
+        float dy = target[Y_AXIS] - position[Y_AXIS];
+        auto count = static_cast<size_t>(ceilf(hypotf(dx, dy) / surface_map_segment_length()));
+        if (count < 1) count = 1;
+        if (count > 4096) {
+            log_error("Surface move requires too many segments");
+            send_alarm(ExecAlarm::GCodeError);
+            return false;
+        }
+        plan_line_data_t segment_data = *pl_data;
+        segment_data.surface_compensate = false;
+        segment_data.report_target = target;
+        if (segment_data.motion.inverseTime) segment_data.feed_rate *= count;
+        float previous[MAX_N_AXIS];
+        float endpoint[MAX_N_AXIS];
+        copyAxes(previous, position);
+        copyAxes(endpoint, position);
+        endpoint[Z_AXIS] += start_offset;
+        if (config->_kinematics->invalid_line(endpoint, &segment_data) ||
+            !mc_linear_no_check(endpoint, &segment_data, previous)) return false;
+        copyAxes(previous, endpoint);
+        for (size_t i = 1; i <= count; ++i) {
+            float fraction = float(i) / float(count);
+            for (axis_t axis = X_AXIS; axis < Axes::_numberAxis; ++axis) {
+                endpoint[axis] = position[axis] + (target[axis] - position[axis]) * fraction;
+            }
+            float offset;
+            if (!surface_map_offset(endpoint[X_AXIS], endpoint[Y_AXIS], offset)) {
+                log_error("Surface map does not cover cutting path");
+                send_alarm(ExecAlarm::GCodeError);
+                return false;
+            }
+            endpoint[Z_AXIS] += offset;
+            if (config->_kinematics->invalid_line(endpoint, &segment_data) ||
+                !mc_linear_no_check(endpoint, &segment_data, previous)) return false;
+            copyAxes(previous, endpoint);
+        }
+        return true;
     }
     return mc_linear_no_check(target, pl_data, position);
 }

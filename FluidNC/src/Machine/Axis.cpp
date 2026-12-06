@@ -106,7 +106,7 @@ namespace Machine {
         }
 
         // see if the configured switches support the homing direction.
-        if (_homing) {
+        if (_homing && _homing->_cycle >= 0) {
             bool homing_dir_supported = false;
             auto direction            = _homing->_positiveDirection;
             for (motor_t i = 0; i < MAX_MOTORS_PER_AXIS; i++) {

@@ -6,6 +6,7 @@
 // RS274/NGC parser.
 
 #include "GCode.h"
+#include "SurfaceMap.h"
 #include "Settings.h"
 #include "Config.h"
 #include "Report.h"
@@ -1532,6 +1533,14 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
                         if (bitnum_is_false(axis_words, axis)) {
                             gc_block.values.xyz[axis] = gc_state.position[axis];  // No axis word in block. Keep same axis position.
                         } else {
+                            // The flip-board A axis has no absolute reference.  Every
+                            // motion A word is a displacement from its current position,
+                            // regardless of G90/G91 or G53.
+                            if (axis == A_AXIS && axis_command == AxisCommand::MotionMode) {
+                                gc_block.values.xyz[axis] += gc_state.position[axis];
+                                continue;
+                            }
+
                             // Update specified value according to distance mode or ignore if absolute override is active.
                             // NOTE: G53 is never active with G28/30 since they are in the same modal group.
                             if (gc_block.non_modal_command != NonModal::AbsoluteOverride) {
@@ -2191,6 +2200,7 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
         if (axis_command == AxisCommand::MotionMode) {
             GCUpdatePos gc_update_pos = GCUpdatePos::Target;
             if (gc_state.modal.motion == Motion::Linear) {
+                pl_data->surface_compensate = surface_map_applies_to_current_line();
                 if (clustered_spindle_speeds.size() > 1) {
                     mc_clustered_linear_move(gc_block.values.xyz, pl_data, gc_state.position, clustered_spindle_speeds);
                 } else {
@@ -2200,6 +2210,7 @@ Error gc_execute_line(const char* input_line, Channel& channel) {
                 pl_data->motion.rapidMotion = 1;  // Set rapid motion flag.
                 mc_linear(gc_block.values.xyz, pl_data, gc_state.position);
             } else if ((gc_state.modal.motion == Motion::CwArc) || (gc_state.modal.motion == Motion::CcwArc)) {
+                pl_data->surface_compensate = surface_map_applies_to_current_line();
                 mc_arc(gc_block.values.xyz,
                        pl_data,
                        gc_state.position,

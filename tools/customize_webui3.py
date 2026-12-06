@@ -17,6 +17,13 @@ MARKER_END = "<!-- fluidnc-flip-board-end -->"
 
 CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
 <style id="fluidnc-a-axis-style">
+  #fluidnc-machine-panel .fluidnc-machine-panel-body {
+    padding: 0.35rem;
+    overflow-y: auto;
+  }
+  #fluidnc-machine-panel .fluidnc-machine-panel-title {
+    font-weight: 700;
+  }
   #fluidnc-custom-controls {
     margin: 0.35rem 0;
     padding: 0.45rem;
@@ -204,6 +211,7 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
   "use strict";
 
   var CONTROLS_ID = "fluidnc-custom-controls";
+  var MACHINE_PANEL_ID = "fluidnc-machine-panel";
   var POSITION_ID = "fluidnc-a-axis-position";
   var SIDE_ID = "fluidnc-a-axis-side";
   var TARGET_ID = "fluidnc-a-axis-target";
@@ -475,19 +483,19 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     for (var i = 0; i < controls.length; i++) controls[i].disabled = pending;
   }
 
-  function moveA(targetA) {
-    targetA = Number(targetA);
-    if (!Number.isFinite(targetA) || targetA < 0 || targetA > 182) {
-      setMessage("请输入 0 到 182 之间的 A 轴角度", true);
+  function moveA(deltaA) {
+    deltaA = Number(deltaA);
+    if (!Number.isFinite(deltaA) || deltaA === 0 || deltaA < -360 || deltaA > 360) {
+      setMessage("请输入 -360 到 360 之间且不为 0 的 A 轴相对位移", true);
       return;
     }
     if (commandPending) return;
 
     setCommandPending(true);
-    setMessage("正在发送 A" + targetA.toFixed(3) + "…", false);
-    sendCommand("G90 G0 A" + targetA).then(function () {
-      try { localStorage.setItem(STORAGE_KEY, String(targetA)); } catch (error) {}
-      setMessage("已发送目标位置 A" + targetA.toFixed(3), false);
+    setMessage("正在发送相对位移 A" + deltaA.toFixed(3) + "…", false);
+    sendCommand("G0 A" + deltaA).then(function () {
+      try { localStorage.setItem(STORAGE_KEY, String(deltaA)); } catch (error) {}
+      setMessage("已发送相对位移 A" + deltaA.toFixed(3), false);
     }).catch(function (error) {
       setMessage("A 轴命令失败：" + error.message, true);
       console.error("A axis command failed:", error);
@@ -497,14 +505,7 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
   }
 
   function flipBoard() {
-    var currentA = readDisplayedA();
-    if (currentA === null) currentA = lastKnownA;
-    if (currentA === null) {
-      setMessage("尚未收到 A 轴位置，请稍后重试", true);
-      requestAStatus();
-      return;
-    }
-    moveA(Math.abs(currentA - 182) < Math.abs(currentA) ? 0 : 182);
+    moveA(182);
   }
 
   function createCommandButton(label, className, handler) {
@@ -596,11 +597,8 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
       return;
     }
 
-    var side = "中间位置";
-    if (Math.abs(position) <= 1) side = "A0 面";
-    if (Math.abs(position - 182) <= 1) side = "A182 面";
     positionElement.textContent = position.toFixed(3);
-    sideElement.textContent = side;
+    sideElement.textContent = "相对累计";
   }
 
   function addAtcControls(panel) {
@@ -705,13 +703,48 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     requestAtcStatus();
   }
 
+  function getMachinePanelBody() {
+    var existing = document.getElementById(MACHINE_PANEL_ID);
+    if (existing) {
+      return existing.querySelector(".fluidnc-machine-panel-body");
+    }
+
+    var jogPanel = document.getElementById("jogPanel");
+    if (!jogPanel || !jogPanel.parentNode) return null;
+
+    var machinePanel = document.createElement("section");
+    machinePanel.id = MACHINE_PANEL_ID;
+    machinePanel.className = "panel panel-dashboard";
+    machinePanel.setAttribute("aria-label", "翻板与换挡控制");
+
+    var navbar = document.createElement("div");
+    navbar.className = "navbar";
+    var navbarSection = document.createElement("span");
+    navbarSection.className = "navbar-section feather-icon-container";
+    var title = document.createElement("strong");
+    title.className = "text-ellipsis fluidnc-machine-panel-title";
+    title.textContent = "翻板与换挡控制";
+    navbarSection.appendChild(title);
+    navbar.appendChild(navbarSection);
+    machinePanel.appendChild(navbar);
+
+    var body = document.createElement("div");
+    body.className = "panel-body panel-body-dashboard fluidnc-machine-panel-body";
+    machinePanel.appendChild(body);
+
+    jogPanel.parentNode.insertBefore(machinePanel, jogPanel.nextSibling);
+    return body;
+  }
+
   function addControls() {
-    var panel = document.querySelector("#jogPanel .panel-body") ||
-                document.querySelector("#jogPanel .card-body") ||
-                document.querySelector("#jogPanel");
+    var panel = getMachinePanelBody();
     if (!panel) return;
 
-    if (document.getElementById(CONTROLS_ID)) {
+    var existingControls = document.getElementById(CONTROLS_ID);
+    if (existingControls) {
+      if (existingControls.parentNode !== panel) panel.appendChild(existingControls);
+      var existingAtc = document.getElementById(ATC_CONTROLS_ID);
+      if (existingAtc && existingAtc.parentNode !== panel) panel.appendChild(existingAtc);
       addAtcControls(panel);
       return;
     }
@@ -746,9 +779,9 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
 
     var actions = document.createElement("div");
     actions.className = "fluidnc-a-actions";
-    actions.appendChild(createCommandButton("定位 A0", "btn-secondary", function () { moveA(0); }));
-    actions.appendChild(createCommandButton("翻转", "btn-primary", flipBoard));
-    actions.appendChild(createCommandButton("定位 A182", "btn-secondary", function () { moveA(182); }));
+    actions.appendChild(createCommandButton("反向 182°", "btn-secondary", function () { moveA(-182); }));
+    actions.appendChild(createCommandButton("翻转 182°", "btn-primary", flipBoard));
+    actions.appendChild(createCommandButton("正向 182°", "btn-secondary", function () { moveA(182); }));
     controls.appendChild(actions);
 
     var targetRow = document.createElement("div");
@@ -757,11 +790,11 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     target.id = TARGET_ID;
     target.type = "number";
     target.className = "form-input fluidnc-a-command";
-    target.min = "0";
-    target.max = "182";
+    target.min = "-360";
+    target.max = "360";
     target.step = "0.1";
-    target.placeholder = "自定义角度 0–182°";
-    var moveButton = createCommandButton("移动", "btn-success", function () { moveA(target.value); });
+    target.placeholder = "相对位移 -360–360°";
+    var moveButton = createCommandButton("相对移动", "btn-success", function () { moveA(target.value); });
     target.addEventListener("keydown", function (event) {
       if (event.key === "Enter") moveA(target.value);
     });
@@ -772,7 +805,7 @@ CUSTOMIZATION = r'''<!-- fluidnc-flip-board-start -->
     var message = document.createElement("div");
     message.id = MESSAGE_ID;
     message.setAttribute("aria-live", "polite");
-    message.textContent = "A 轴位置每 500 ms 更新";
+    message.textContent = "A 轴仅使用相对位移，数值为累计步进位置";
     controls.appendChild(message);
 
     var ioRow = document.createElement("div");

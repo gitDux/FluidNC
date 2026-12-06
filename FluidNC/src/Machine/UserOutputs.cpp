@@ -43,6 +43,20 @@ namespace Machine {
         }
     }
 
+    void UserOutputs::prepareForAMotion() {
+        // A must never move while either electromagnet is energized.  Bypass
+        // setDigital() here because its normal interlock intentionally changes
+        // the A-axis enable state while an operator switches board locks.
+        for (size_t io_num = 0; io_num < 2; ++io_num) {
+            Pin& pin = _digitalOutput[io_num];
+            if (pin.defined()) {
+                pin.synchronousWrite(false);
+            }
+        }
+
+        Axes::set_disable(A_AXIS, false, true);
+    }
+
     bool UserOutputs::setDigital(size_t io_num, bool isOn) {
         if (io_num >= MaxUserDigitalPin) {
             return false;

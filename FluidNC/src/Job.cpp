@@ -5,6 +5,7 @@
 #include "Logging.h"
 #include "Serial.h"    // allChannels
 #include "Protocol.h"  // unwind_cause
+#include "SurfaceMap.h"
 #include <map>
 #include <vector>
 #include <freertos/FreeRTOS.h>
@@ -134,6 +135,7 @@ void Job::nest(Channel* in_channel, Channel* out_channel, Channel* ack_channel) 
 void Job::pop(std::vector<PendingAck>& acks_owed) {
     auto source = job.back();
     job.pop_back();
+    surface_map_job_ended(source->channel());
     if (Channel* ch = source->ack_channel()) {
         acks_owed.push_back({ ch, source->ack_error() });
     }

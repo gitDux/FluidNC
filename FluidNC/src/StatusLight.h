@@ -16,6 +16,7 @@ public:
 
 private:
     Pin _output_pin;
+    uint32_t _last_pwm_duty = UINT32_MAX;
 
     uint32_t _pwm_hz = 5000;
     float _idle_percent = 10.0f;
@@ -23,13 +24,17 @@ private:
     float _breath_min_percent = 5.0f;
     float _breath_max_percent = 60.0f;
     uint32_t _breath_period_ms = 3000;
+    bool _breath_while_moving = true;
+    static constexpr uint32_t kLightUpdateMs = 50;
 
     volatile LightMode _mode = LightMode::Idle;
-    uint32_t _breath_hold_until_ms = 0;
+    volatile bool _homing_sequence_active = false;
+    volatile bool _post_homing_motion_started = false;
     TaskHandle_t _task = nullptr;
 
     static void handleChange(SystemDirty changes, const system_t& state, void* userData);
     void handleChangeDetail(SystemDirty changes, const system_t& state);
+    void updateMode(State state);
     static void lightTask(void* parameter);
 
     void setPercent(float percent);
@@ -84,5 +89,11 @@ public:
         // @default 3000
         // Time for one complete minimum-to-maximum-to-minimum breathing cycle.
         handler.item("breath_period_ms", _breath_period_ms, 100, 60000);
+
+        // @config breath_while_moving
+        // @default true
+        // When false, only homing uses breathing; regular Cycle/Jog motion stays at idle
+        // brightness. Useful for isolating motion jitter caused by PWM light updates.
+        handler.item("breath_while_moving", _breath_while_moving);
     }
 };

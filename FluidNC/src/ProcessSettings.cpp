@@ -524,7 +524,10 @@ static Error home_z(const char* value, AuthenticationLevel auth_level, Channel& 
     return home(bitnum_to_mask(Z_AXIS), out);
 }
 static Error home_a(const char* value, AuthenticationLevel auth_level, Channel& out) {
-    return home(bitnum_to_mask(A_AXIS), out);
+    // A is a relative-only axis with no limit switch.  Its home operation is
+    // the final relative -182-degree move in after_homing, so $HA must first
+    // complete the XYZ homing cycles.
+    return home(Machine::Homing::AllCycles, out);
 }
 static Error home_b(const char* value, AuthenticationLevel auth_level, Channel& out) {
     return home(bitnum_to_mask(B_AXIS), out);

@@ -9,6 +9,8 @@
 #include "Limit.h"     // ambiguousLimit
 #include "Machine/Axes.h"
 #include "Machine/MachineConfig.h"  // config
+#include "GCode.h"                 // gc_state.modal.spindle
+#include "Spindles/Spindle.h"      // spindle
 
 #include <cmath>
 
@@ -347,6 +349,14 @@ namespace Machine {
         if (!config->_kinematics->canHome(axisMask)) {
             set_state(State::Alarm);
             return;
+        }
+
+        // Homing moves command zero spindle output. Make that an M5-style
+        // modal stop as well, or the next normal move can restore the old M3/M4
+        // speed without a new spindle command.
+        gc_state.modal.spindle = SpindleState::Disable;
+        if (spindle) {
+            spindle->stop();
         }
 
         // Find any cycles that set the m_pos without motion
